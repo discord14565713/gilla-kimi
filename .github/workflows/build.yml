@@ -1,2 +1,60 @@
 name: Build Kimi Gilla
- name: Download Gilla from Meta
+
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Download Gilla from Meta
+        env:
+          META_EMAIL: ${{ secrets.META_EMAIL }}
+          META_PASSWORD: ${{ secrets.META_PASSWORD }}
+        run: |
+          set -e
+          pip install rclone
+          mkdir -p input
+          export RCLONE_CONFIG_META_TYPE=oculus
+          export RCLONE_CONFIG_META_CLIENT_ID=143874258076863
+          export RCLONE_CONFIG_META_USERNAME="$META_EMAIL"
+          export RCLONE_CONFIG_META_PASSWORD="$META_PASSWORD"
+          rclone copy "meta:143874258076863/versions" input/gilla-version
+          cat input/gilla-version/version.json
+
+      - name: Download build tools
+        run: |
+          set -e
+          curl -fL https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar -o apktool.jar
+          curl -fL https://github.com/frida/frida/releases/download/16.2.1/frida-gadget-16.2.1-android-arm64.so.xz -o gadget.so.xz
+          unxz gadget.so.xz
+          sudo apt-get update
+          sudo apt-get install -y apksigner zipalign
+          keytool -genkeypair -keystore kimi.jks -alias kimi -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Kimi"
+
+      - name: Patch and sign Gilla
+        run: |
+          set -e
+          test -f input/gilla.apk
+          java -jar apktool.jar d input/gilla.apk -o work -f
+          python3 patch.py work gadget.so
+          java -jar apktool.jar b work -o unsigned.apk
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          apksigner sign --ks kimi.jks --ks-pass pass:android --key-pass pass:android --out Gilla-KimiOreDupe.apk aligned.apk
+          apksigner verify Gilla-KimiOreDupe.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gilla-KimiOreDupe
+          path: Gilla-KimiOreDupe.apk
